@@ -1,6 +1,6 @@
 #!/bin/bash
 # google-ca-acme.sh - v1.1.0
-# Copyight (c) 2024 Joseph Chris <joseph@josephcz.xyz> under MIT License
+# Copyright (c) 2026 Joseph Chris <me@josephcz.com> under MIT License
 #
 # A utility to use Google Trust Service Public CA with ACME clients
 #
@@ -8,7 +8,7 @@
 NAME=google-ca-acme
 VERSION=1.1.0
 LICENSE=MIT
-AUTHORS="Joseph Chris <joseph@josephcz.xyz>"
+AUTHORS="Joseph Chris <me@josephcz.com>"
 DESCRIPTION="A utility to use Google Trust Service Public CA with ACME clients"
 
 CONF_SA_FILE="$HOME/.google-ca-acme.json"

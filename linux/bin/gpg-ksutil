@@ -1,6 +1,6 @@
 #!/bin/bash
 # gpg-ksutil - v1.0.0
-# Copyight (c) 2024 Joseph Chris <joseph@josephcz.xyz> under MIT License
+# Copyright (c) 2026 Joseph Chris <me@josephcz.com> under MIT License
 #
 # GPG Keyserver Utility - add/delete GPG keys to/from a hockeypuck keyserver
 # Note: Work for hockeypuck keyservers (Like Ubuntu Key Server) only
@@ -39,4 +39,3 @@ curl -i -v \
         --data-urlencode keysig@$keysig \
         --data-urlencode replace=true \
         $KEYSERVER_URL/pks/$OPERATION
-

@@ -1,6 +1,6 @@
 #!/bin/bash
 # acme.sh-install-cert.sh - v1.1.0
-# Copyight (c) 2024 Joseph Chris <joseph@josephcz.xyz> under MIT License
+# Copyright (c) 2026 Joseph Chris <me@josephcz.com> under MIT License
 #
 # Install certificates issued with acme.sh to /etc/ssl/private and run reload hooks
 #

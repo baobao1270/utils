@@ -1,8 +1,8 @@
 #!/bin/bash
 # cfzinit.sh - v1.4.0
-# Copyight (c) 2026 Joseph Chris <joseph@josephcz.xyz> under MIT License
+# Copyright (c) 2026 Joseph Chris <me@josephcz.com> under MIT License
 #
-# Clondflare Zone Initialization Script
+# Cloudflare Zone Initialization Script
 #
 
 # Basic Settings

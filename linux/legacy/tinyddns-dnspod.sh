@@ -1,6 +1,6 @@
 #!/bin/bash
 # tinyddns-dnspod.sh - v1.0.0
-# Copyight (c) 2024 Joseph Chris <joseph@josephcz.xyz> under MIT License
+# Copyright (c) 2024 Joseph Chris <joseph@josephcz.xyz> under MIT License
 #
 # A tiny DDNS update script for DNSPod, targeting slim environments liek Docker or OpenWRT.
 #
