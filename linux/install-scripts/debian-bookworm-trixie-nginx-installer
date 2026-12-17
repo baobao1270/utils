@@ -1,12 +1,12 @@
 #!/bin/bash
-# debian-bookworm-trixie-nginx-installer - v1.0.0
+# debian-bookworm-trixie-nginx-installer - v2.0.0
 # Copyright (c) 2026 Joseph Chris <me@josephcz.com> under MIT License
 #
 # Copy available at lty.vc/dni
 #
 # Install nginx (full version) on Debian 12/13, configure with
-# [github.com/baobao1270/util-scripts]'s edition of configuration,
-# with common SSL, OCSP, SNI multi-domain, and management util scripts.
+# [github.com/baobao1270/nginx-conf]'s edition of configuration,
+# with common SSL, SNI multi-domain, compression, and management util scripts.
 #
 
 set -e
@@ -76,7 +76,7 @@ EOF
 if command -v nginx >/dev/null 2>&1; then
     echo "Nginx is installed. Checking /etc/nginx against package defaults."
 else
-    apt-get install -y nginx-full
+    apt-get install -y nginx-full libnginx-mod-http-brotli-filter libnginx-mod-http-brotli-static
 fi
 
 if ! command -v git >/dev/null 2>&1; then
@@ -85,30 +85,18 @@ if ! command -v git >/dev/null 2>&1; then
 fi
 
 check_nginx_config_pristine
-rm -rf /tmp/github.com-baobao1270-util-scripts
-git clone https://github.com/baobao1270/util-scripts /tmp/github.com-baobao1270-util-scripts
-rm -rvf /etc/nginx/sites-available
+rm -rf /tmp/github.com-baobao1270-nginx-conf
+git clone --depth 1 https://github.com/baobao1270/nginx-conf.git /tmp/github.com-baobao1270-nginx-conf
+rm -rf /tmp/github.com-baobao1270-nginx-conf/.git /tmp/github.com-baobao1270-nginx-conf/.gitignore
+rm -rvf /etc/nginx/sites-available /etc/nginx/conf.d
+if [ -f /etc/nginx/nginx.conf ]; then
+    mkdir -p /usr/share/nginx
+    mv -v /etc/nginx/nginx.conf /usr/share/nginx/nginx.example.conf
+fi
 print_success "Previous NGINX site configuration cleanup completed."
-mv -v   /tmp/github.com-baobao1270-util-scripts/nginx/* /etc/nginx
-cd /etc/nginx
-sed  -i '/^#/d'               /etc/nginx/nginx.conf
-sed  -i '/http {/,/}/d;/^$/d' /etc/nginx/nginx.conf
-cat <<EOF >> /etc/nginx/nginx.conf
-http {
-	include /etc/nginx/http.conf;
-	include /etc/nginx/sites-enabled/*;
-}
-EOF
-# https://ssl-config.mozilla.org/ffdhe2048.txt
-cat <<EOF > /etc/ssl/dhparam
------BEGIN DH PARAMETERS-----
-MIIBCAKCAQEA//////////+t+FRYortKmq/cViAnPTzx2LnFg84tNpWp4TZBFGQz
-+8yTnc4kmz75fS/jY2MMddj2gbICrsRhetPfHtXV/WVhJDP1H18GbtCFY2VVPe0a
-87VXE15/V8k1mE8McODmi3fipona8+/och3xWKE2rec1MKzKT0g6eXq8CrGCsyT7
-YdEIqUuyyOP7uWrat2DX9GgdT0Kj3jlN9K5W7edjcrsZCwenyO4KbXCeAvzhzffi
-7MA0BM0oNC9hkXL+nOmFg/+OTxIy7vKBg8P+OxtMb61zO7X8vC7CIAXFjvGDfRaD
-ssbzSibBsu/6iGtCOGEoXJf//////////wIBAg==
------END DH PARAMETERS-----
-EOF
+cp -av /tmp/github.com-baobao1270-nginx-conf/. /etc/nginx/
+rm -rf /tmp/github.com-baobao1270-nginx-conf
+nginx -t
 curl -fL lty.vc/ngxcmd | bash -s update
 print_success "NGINX installation completed successfully."
+echo "Original /etc/nginx/nginx.conf has been backed up to /usr/share/nginx/nginx.example.conf."
