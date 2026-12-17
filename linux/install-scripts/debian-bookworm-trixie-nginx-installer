@@ -73,6 +73,49 @@ EOF
     fi
 }
 
+migrate_http2_directive() {
+    local nginx_version
+    nginx_version="$(nginx -v 2>&1 | sed -n 's/.*nginx\/\([0-9.]*\).*/\1/p')"
+    if [ -z "$nginx_version" ] || ! dpkg --compare-versions "$nginx_version" ge 1.25.1; then
+        return 0
+    fi
+
+    echo "Detected NGINX ${nginx_version} (>= 1.25.1). Migrating 'listen ... http2' to 'http2 on;'."
+    local file tmp_file
+    for file in /etc/nginx/sites-available/*; do
+        [ -f "$file" ] || continue
+        grep -qE '^[[:space:]]*listen[[:space:]].*[[:space:]]http2([[:space:];]|$)' "$file" || continue
+        tmp_file="$(mktemp)"
+        awk '
+            /^[[:space:]]*server[[:space:]]*\{/ { pending_http2 = 0 }
+            /^[[:space:]]*listen[[:space:]].*[[:space:]]http2([[:space:];]|$)/ {
+                if (match($0, /[[:space:]]+http2;/)) {
+                    sub(/[[:space:]]+http2;/, ";")
+                } else {
+                    sub(/[[:space:]]+http2[[:space:]]+/, " ")
+                }
+                match($0, /^[[:space:]]*/)
+                indent = substr($0, RSTART, RLENGTH)
+                pending_http2 = 1
+                print
+                next
+            }
+            pending_http2 && !/^[[:space:]]*listen[[:space:]]/ {
+                print indent "http2 on;"
+                pending_http2 = 0
+            }
+            { print }
+            END {
+                if (pending_http2) {
+                    print indent "http2 on;"
+                }
+            }
+        ' "$file" > "$tmp_file"
+        cat "$tmp_file" > "$file"
+        rm -f "$tmp_file"
+    done
+}
+
 if command -v nginx >/dev/null 2>&1; then
     echo "Nginx is installed. Checking /etc/nginx against package defaults."
 else
@@ -96,6 +139,7 @@ fi
 print_success "Previous NGINX site configuration cleanup completed."
 cp -av /tmp/github.com-baobao1270-nginx-conf/. /etc/nginx/
 rm -rf /tmp/github.com-baobao1270-nginx-conf
+migrate_http2_directive
 nginx -t
 curl -fL lty.vc/ngxcmd | bash -s update
 print_success "NGINX installation completed successfully."
