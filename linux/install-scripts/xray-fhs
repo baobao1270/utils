@@ -7,7 +7,7 @@
 
 set -e
 
-DEFAULT_XRAY_VERSION=26.3.27
+DEFAULT_XRAY_VERSION=26.6.27
 
 panic() {
     echo -e "\033[01;31mError: $1\033[0m" 1>&2
