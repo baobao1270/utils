@@ -139,6 +139,15 @@ fi
 print_success "Previous NGINX site configuration cleanup completed."
 cp -av /tmp/github.com-baobao1270-nginx-conf/. /etc/nginx/
 rm -rf /tmp/github.com-baobao1270-nginx-conf
+if [ -r /etc/os-release ]; then
+    # shellcheck source=/dev/null
+    . /etc/os-release
+fi
+if [ "${ID:-}" = "debian" ] && { [ "${VERSION_ID:-}" = "13" ] || [ "${VERSION_CODENAME:-}" = "trixie" ]; }; then
+    mv -vf /etc/nginx/conf.d-selective/ssl-pqc.conf /etc/nginx/conf.d/ssl.conf
+fi
+mv -vf /etc/nginx/conf.d-selective/comp-br.conf /etc/nginx/conf.d/comp-br.conf
+rm -rvf /etc/nginx/conf.d-selective
 migrate_http2_directive
 nginx -t
 curl -fL lty.vc/ngxcmd | bash -s update
