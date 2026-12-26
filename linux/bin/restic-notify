@@ -1,0 +1,188 @@
+#!/usr/bin/python3
+
+import argparse
+import html
+import os
+import re
+import socket
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+MAX_LOG_CHARS = 2500
+
+TOKEN_START_CODE = "TOKEN_START_CODE"
+TOKEN_STOP_CODE = "TOKEN_STOP_CODE"
+TOKEN_START_PRE = "TOKEN_START_PRE"
+TOKEN_STOP_PRE = "TOKEN_STOP_PRE"
+NORMAL_TEXT = "NORMAL_TEXT"
+
+CHAR_TO_TOKEN = {
+    "\x0f": TOKEN_START_CODE,
+    "\x0e": TOKEN_STOP_CODE,
+    "\x02": TOKEN_START_PRE,
+    "\x03": TOKEN_STOP_PRE,
+}
+
+TOKEN_TO_HTML = {
+    TOKEN_START_CODE: "<code>",
+    TOKEN_STOP_CODE: "</code>",
+    TOKEN_START_PRE: "<pre>",
+    TOKEN_STOP_PRE: "</pre>",
+}
+
+TOKEN_SPLIT_RE = re.compile("([\x0f\x0e\x02\x03])")
+
+
+def tokenize_logs(text):
+    tokens = []
+    for part in TOKEN_SPLIT_RE.split(text):
+        if not part:
+            continue
+        token_type = CHAR_TO_TOKEN.get(part)
+        if token_type is not None:
+            tokens.append((token_type, part))
+        else:
+            tokens.append((NORMAL_TEXT, part))
+    return tokens
+
+
+def render_tokens_as_html(tokens):
+    output = []
+    stack = []
+
+    for token_type, value in tokens:
+        if token_type == NORMAL_TEXT:
+            output.append(html.escape(value, quote=False))
+        elif token_type == TOKEN_START_CODE:
+            if "code" not in stack:
+                stack.append("code")
+                output.append(TOKEN_TO_HTML[token_type])
+        elif token_type == TOKEN_STOP_CODE:
+            if stack and stack[-1] == "code":
+                stack.pop()
+                output.append(TOKEN_TO_HTML[token_type])
+        elif token_type == TOKEN_START_PRE:
+            if "pre" not in stack:
+                stack.append("pre")
+                output.append(TOKEN_TO_HTML[token_type])
+        elif token_type == TOKEN_STOP_PRE:
+            if stack and stack[-1] == "pre":
+                stack.pop()
+                output.append(TOKEN_TO_HTML[token_type])
+
+    while stack:
+        tag = stack.pop()
+        output.append(f"</{tag}>")
+
+    return "".join(output)
+
+
+def read_stdin_logs():
+    if sys.stdin.isatty():
+        return ""
+    raw = sys.stdin.buffer.read().decode("utf-8", errors="ignore").rstrip("\n")
+    if len(raw) > MAX_LOG_CHARS:
+        raw = "...(truncated)\n" + raw[-MAX_LOG_CHARS:]
+    if not raw:
+        return ""
+    return render_tokens_as_html(tokenize_logs(raw))
+
+
+def send_telegram_message(token, chat_id, text, thread_id="", silent=False, parse_mode=""):
+    url = f"https://api.telegram.org/bot{token}/sendMessage"
+    data = {"chat_id": chat_id, "text": text}
+    if thread_id:
+        data["message_thread_id"] = thread_id
+    if silent:
+        data["disable_notification"] = "true"
+    if parse_mode:
+        data["parse_mode"] = parse_mode
+    payload = urllib.parse.urlencode(data).encode("utf-8")
+    req = urllib.request.Request(url, data=payload, method="POST")
+
+    last_err = None
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                if 200 <= resp.status < 300:
+                    return
+                last_err = RuntimeError(f"HTTP {resp.status}")
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            last_err = exc
+        if attempt < 2:
+            time.sleep(2 ** attempt)
+
+    raise RuntimeError(f"failed to send telegram message: {last_err}")
+
+
+def parse_args():
+    parser = argparse.ArgumentParser(
+        prog="restic-notify",
+        description="send resticprofile task notifications to telegram",
+    )
+    parser.add_argument(
+        "status",
+        choices=["success", "fail"],
+        help="task execution status",
+    )
+    parser.add_argument(
+        "profile_command",
+        help="resticprofile command name",
+    )
+    parser.add_argument(
+        "profile_name",
+        help="resticprofile profile name",
+    )
+    return parser.parse_args()
+
+
+def main():
+    if os.geteuid() != 0:
+        prog = os.path.basename(sys.argv[0])
+        print(f"Error: {prog} must be run as root (euid=0)", file=sys.stderr)
+        sys.exit(1)
+
+    args = parse_args()
+
+    token = os.environ.get("TG_BOT_TOKEN", "").strip()
+    chat_id = os.environ.get("TG_CHAT_ID", "").strip()
+    thread_id = os.environ.get("TG_THREAD_ID", "").strip()
+    if not token or not chat_id:
+        print("Error: missing TG_BOT_TOKEN or TG_CHAT_ID", file=sys.stderr)
+        sys.exit(1)
+
+    host = socket.gethostname().split(".")[0]
+
+    if args.status == "success":
+        msg = f"\u2705 [{host}] Restic task succeeded: {args.profile_command} {args.profile_name}"
+        silent = True
+        parse_mode = ""
+    else:
+        header = html.escape(
+            f"\u274c [{host}] Restic task failed: {args.profile_command} {args.profile_name}",
+            quote=False,
+        )
+        logs = read_stdin_logs() or "(no output)"
+        msg = f"{header}\n\n{logs}"
+        silent = False
+        parse_mode = "HTML"
+
+    try:
+        send_telegram_message(
+            token,
+            chat_id,
+            msg,
+            thread_id=thread_id,
+            silent=silent,
+            parse_mode=parse_mode,
+        )
+    except RuntimeError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
