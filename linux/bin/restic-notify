@@ -1,7 +1,15 @@
 #!/usr/bin/python3
+"""
+restic-notify - v1.0.0
+Copyright (c) 2026 Joseph Chris <me@josephcz.com> under MIT License
+
+Send resticprofile task notifications to Telegram
+"""
 
 import argparse
+from datetime import datetime
 import html
+import json
 import os
 import re
 import socket
@@ -10,6 +18,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 MAX_LOG_CHARS = 2500
 
@@ -91,7 +100,32 @@ def read_stdin_logs():
     return render_tokens_as_html(tokenize_logs(raw))
 
 
-def send_telegram_message(token, chat_id, text, thread_id="", silent=False, parse_mode=""):
+def format_timestamp(tz_name=""):
+    if tz_name:
+        try:
+            now = datetime.now(ZoneInfo(tz_name))
+        except ZoneInfoNotFoundError:
+            print(f"Warning: unknown timezone '{tz_name}', falling back to local time", file=sys.stderr)
+            now = datetime.now().astimezone()
+    else:
+        now = datetime.now().astimezone()
+    return now.strftime("%Y-%m-%d %H:%M:%S %Z")
+
+
+def build_group_message_link(chat_id, message_id):
+    if message_id is not None and chat_id.startswith("-100") and chat_id[4:].isdigit():
+        return f"https://t.me/c/{chat_id[4:]}/{message_id}"
+    return ""
+
+
+def send_telegram_message(
+    token,
+    chat_id,
+    text,
+    thread_id="",
+    silent=False,
+    parse_mode="",
+):
     url = f"https://api.telegram.org/bot{token}/sendMessage"
     data = {"chat_id": chat_id, "text": text}
     if thread_id:
@@ -108,7 +142,12 @@ def send_telegram_message(token, chat_id, text, thread_id="", silent=False, pars
         try:
             with urllib.request.urlopen(req, timeout=15) as resp:
                 if 200 <= resp.status < 300:
-                    return
+                    body = resp.read().decode("utf-8", errors="ignore")
+                    try:
+                        result = json.loads(body).get("result")
+                        return result if isinstance(result, dict) else {}
+                    except (ValueError, AttributeError):
+                        return {}
                 last_err = RuntimeError(f"HTTP {resp.status}")
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             last_err = exc
@@ -140,29 +179,27 @@ def parse_args():
 
 
 def main():
-    if os.geteuid() != 0:
-        prog = os.path.basename(sys.argv[0])
-        print(f"Error: {prog} must be run as root (euid=0)", file=sys.stderr)
-        sys.exit(1)
-
     args = parse_args()
 
     token = os.environ.get("TG_BOT_TOKEN", "").strip()
     chat_id = os.environ.get("TG_CHAT_ID", "").strip()
     thread_id = os.environ.get("TG_THREAD_ID", "").strip()
+    alert_thread_id = os.environ.get("TG_ALERT_THREAD_ID", "").strip()
+    tz_name = os.environ.get("TG_MSG_TZ", "").strip()
     if not token or not chat_id:
         print("Error: missing TG_BOT_TOKEN or TG_CHAT_ID", file=sys.stderr)
         sys.exit(1)
 
     host = socket.gethostname().split(".")[0]
+    timestamp = format_timestamp(tz_name)
 
     if args.status == "success":
-        msg = f"\u2705 [{host}] Restic task succeeded: {args.profile_command} {args.profile_name}"
+        msg = f"\u2705 {timestamp} [{host}] Restic task succeeded: {args.profile_command} {args.profile_name}"
         silent = True
         parse_mode = ""
     else:
         header = html.escape(
-            f"\u274c [{host}] Restic task failed: {args.profile_command} {args.profile_name}",
+            f"\u274c {timestamp} [{host}] Restic task failed: {args.profile_command} {args.profile_name}",
             quote=False,
         )
         logs = read_stdin_logs() or "(no output)"
@@ -170,8 +207,10 @@ def main():
         silent = False
         parse_mode = "HTML"
 
+    errors = []
+    sent_result = {}
     try:
-        send_telegram_message(
+        sent_result = send_telegram_message(
             token,
             chat_id,
             msg,
@@ -180,7 +219,31 @@ def main():
             parse_mode=parse_mode,
         )
     except RuntimeError as exc:
-        print(f"Error: {exc}", file=sys.stderr)
+        errors.append(str(exc))
+
+    if args.status == "fail" and alert_thread_id:
+        msg_link = build_group_message_link(chat_id, sent_result.get("message_id"))
+        if msg_link:
+            alert_msg = f'{header}\n<a href="{html.escape(msg_link, quote=True)}">See details</a>'
+        elif not chat_id.startswith("-"):
+            alert_msg = f"{header}\n<i>See restic topic for details</i>"
+        else:
+            alert_msg = header
+        try:
+            send_telegram_message(
+                token,
+                chat_id,
+                alert_msg,
+                thread_id=alert_thread_id,
+                silent=False,
+                parse_mode=parse_mode,
+            )
+        except RuntimeError as exc:
+            errors.append(str(exc))
+
+    if errors:
+        for err in errors:
+            print(f"Error: {err}", file=sys.stderr)
         sys.exit(1)
 
 
