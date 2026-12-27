@@ -8,7 +8,7 @@
 set -euo pipefail
 
 usage() {
-	printf 'usage: catpack <file> [file ...]\n' >&2
+	printf 'usage: catpack [-r] <file> [file ...]\n' >&2
 }
 
 get_full_path() {
@@ -19,6 +19,16 @@ get_full_path() {
 		local dir
 		dir="$(cd -P -- "$(dirname -- "$target")" && pwd)"
 		printf '%s/%s\n' "${dir%/}" "$(basename -- "$target")"
+	fi
+}
+
+get_relative_path() {
+	local target="$1"
+	local base="$2"
+	if [[ "$(uname -s)" == "Darwin" ]]; then
+		grealpath --relative-to="$base" -- "$target"
+	else
+		realpath --relative-to="$base" -- "$target"
 	fi
 }
 
@@ -48,9 +58,33 @@ pick_delimiter() {
 	printf '%s' "$delim"
 }
 
+relative=0
+while getopts ":r" opt; do
+	case "$opt" in
+		r)
+			relative=1
+			;;
+		\?)
+			printf 'catpack: unknown option: -%s\n' "$OPTARG" >&2
+			usage
+			exit 1
+			;;
+	esac
+done
+shift $((OPTIND - 1))
+
 if [[ $# -eq 0 ]]; then
 	usage
 	exit 1
+fi
+
+base_dir=""
+if [[ $relative -eq 1 ]]; then
+	if [[ "$(uname -s)" == "Darwin" ]] && ! command -v grealpath >/dev/null 2>&1; then
+		printf 'catpack: -r requires grealpath on macOS; install it with: brew install coreutils\n' >&2
+		exit 1
+	fi
+	base_dir="$(pwd -P)"
 fi
 
 first=1
@@ -69,20 +103,30 @@ for arg in "$@"; do
 	fi
 
 	full_path="$(get_full_path "$arg")"
-	dir_path="$(dirname -- "$full_path")"
+	if [[ $relative -eq 1 ]]; then
+		out_path="$(get_relative_path "$full_path" "$base_dir")"
+	else
+		out_path="$full_path"
+	fi
+	dir_path="$(dirname -- "$out_path")"
 	perm="$(get_perm_bits "$full_path")"
 	delim="$(pick_delimiter "$full_path")"
 
-	q_dir="$(shell_quote "$dir_path")"
-	q_file="$(shell_quote "$full_path")"
+	q_file="$(shell_quote "$out_path")"
 
 	if [[ $first -eq 0 ]]; then
 		printf '\n'
 	fi
 	first=0
 
-	printf "mkdir -p %s && touch %s && chmod %s %s && cat <<'%s' > %s\n" \
-		"$q_dir" "$q_file" "$perm" "$q_file" "$delim" "$q_file"
+	if [[ "$dir_path" == "." ]]; then
+		printf "touch %s && chmod %s %s && cat <<'%s' > %s\n" \
+			"$q_file" "$perm" "$q_file" "$delim" "$q_file"
+	else
+		q_dir="$(shell_quote "$dir_path")"
+		printf "mkdir -p %s && touch %s && chmod %s %s && cat <<'%s' > %s\n" \
+			"$q_dir" "$q_file" "$perm" "$q_file" "$delim" "$q_file"
+	fi
 	cat -- "$full_path"
 	if [[ -s "$full_path" && "$(tail -c 1 -- "$full_path" | wc -l)" -eq 0 ]]; then
 		printf '\n'
