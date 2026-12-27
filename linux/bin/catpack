@@ -1,4 +1,10 @@
-#!/usr/bin/env bash
+#!/bin/bash
+# catpack - v1.0.0
+# Copyright (c) 2026 Joseph Chris <me@josephcz.com> under MIT License
+#
+# Pack files into shell commands to recreate them with original paths and permissions
+#
+
 set -euo pipefail
 
 usage() {
